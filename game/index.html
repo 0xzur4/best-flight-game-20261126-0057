@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Aurora Ridge, Canyon Run: a 3D flight game that plays offline in a desktop browser. Thread 20 rings down a mountain canyon, then land on the runway.">
+<title>Aurora Ridge — Canyon Run</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1622;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #eef4fa; }
+  #app { position: fixed; inset: 0; }
+  #app canvas { display: block; }
+  .hidden { display: none !important; }
+
+  /* --- HUD --- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    font-variant-numeric: tabular-nums; }
+  .panel { position: absolute; background: rgba(8, 20, 32, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 10px;
+    padding: 10px 14px; backdrop-filter: blur(2px); }
+  .label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+    color: #9fc3e8; }
+  .value { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .unit { font-size: 13px; color: #c8d8e8; font-weight: 400; }
+
+  #panel-flight { top: 14px; left: 14px; min-width: 210px; }
+  #panel-flight .row { display: flex; justify-content: space-between; gap: 18px; }
+  #panel-flight .value { font-size: 24px; }
+
+  #panel-compass { top: 14px; left: 50%; transform: translateX(-50%);
+    text-align: center; min-width: 190px; padding: 8px 16px; }
+  #heading { font-size: 26px; font-weight: 700; }
+  #compass-strip { font-size: 13px; color: #c8d8e8; letter-spacing: 3px; }
+
+  #panel-score { top: 14px; right: 14px; text-align: right; min-width: 170px; }
+  #panel-score .value { font-size: 24px; }
+
+  #panel-throttle { left: 14px; bottom: 14px; width: 46px; height: 150px;
+    padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #throttle-track { flex: 1; width: 12px; background: rgba(255,255,255,0.15);
+    border-radius: 6px; position: relative; overflow: hidden; }
+  #throttle-fill { position: absolute; bottom: 0; left: 0; right: 0;
+    height: 60%; background: linear-gradient(to top, #2ecc40, #ffd23e);
+    border-radius: 6px; }
+  #panel-throttle .label { font-size: 10px; }
+
+  /* Artificial horizon, bottom centre. */
+  #horizon { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: 130px; height: 130px; border-radius: 50%; overflow: hidden;
+    border: 2px solid rgba(255,255,255,0.35); background: #1a2c40; }
+  #horizon-inner { position: absolute; left: -65px; top: -65px; width: 260px; height: 260px; }
+  #horizon-sky { position: absolute; left: 0; top: 0; width: 260px; height: 130px;
+    background: linear-gradient(#6fb1e8, #a8d0f0); }
+  #horizon-ground { position: absolute; left: 0; top: 130px; width: 260px; height: 130px;
+    background: #6b4a2c; }
+  #horizon-line { position: absolute; left: 0; top: 129px; width: 260px; height: 2px;
+    background: #fff; }
+  #horizon-centre { position: absolute; left: 50%; top: 50%; width: 34px; height: 2px;
+    background: #ffd23e; transform: translate(-50%, -50%); z-index: 2; }
+  #horizon-centre::before, #horizon-centre::after { content: ""; position: absolute;
+    top: -5px; width: 2px; height: 12px; background: #ffd23e; }
+  #horizon-centre::before { left: -6px; }
+  #horizon-centre::after { right: -6px; }
+
+  #next-ring { position: absolute; right: 14px; bottom: 14px; }
+  #next-ring .value { font-size: 18px; }
+
+  #warn { position: absolute; left: 50%; top: 22%; transform: translateX(-50%);
+    font-size: 34px; font-weight: 800; letter-spacing: 4px; color: #ff5347;
+    text-shadow: 0 0 18px rgba(255, 60, 40, 0.8); animation: blink 0.5s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+
+  #announce { position: absolute; left: 50%; top: 34%; transform: translateX(-50%);
+    font-size: 24px; font-weight: 700; color: #fff;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.7); text-align: center; }
+
+  /* --- Cockpit dashboard --- */
+  #dash { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%);
+    display: flex; gap: 26px; align-items: flex-end; z-index: 6;
+    background: linear-gradient(to top, rgba(10,14,20,0.92), rgba(10,14,20,0.55) 70%, transparent);
+    padding: 26px 40px 12px; border-radius: 18px 18px 0 0; pointer-events: none; }
+  .gauge { width: 104px; height: 104px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 40%, #2a3442, #12161d 70%);
+    border: 3px solid #3a4552; position: relative; text-align: center; }
+  .gauge .g-label { position: absolute; top: 14px; left: 0; right: 0;
+    font-size: 10px; letter-spacing: 2px; color: #9fc3e8; }
+  .gauge .g-value { position: absolute; top: 40px; left: 0; right: 0;
+    font-size: 22px; font-weight: 700; }
+  .gauge .g-unit { position: absolute; bottom: 14px; left: 0; right: 0;
+    font-size: 10px; color: #c8d8e8; }
+  #dash-needle { position: absolute; left: 50%; top: 50%; width: 2px; height: 38px;
+    background: #ff5347; transform-origin: 50% 0; transform: rotate(0deg); }
+
+  /* --- Overlay screens --- */
+  #overlay { position: fixed; inset: 0; z-index: 10; display: flex;
+    align-items: center; justify-content: center;
+    background: linear-gradient(rgba(6, 14, 24, 0.55), rgba(6, 14, 24, 0.82)); }
+  #overlay-card { text-align: center; max-width: 620px; padding: 34px 40px;
+    background: rgba(8, 20, 32, 0.78); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 16px; }
+  #overlay-title { font-size: 52px; font-weight: 800; letter-spacing: 6px;
+    color: #ffd23e; text-shadow: 0 3px 18px rgba(0,0,0,0.6); }
+  #overlay-sub { font-size: 19px; color: #cfe3f5; margin-top: 4px; letter-spacing: 2px; }
+  #overlay-body { font-size: 15px; line-height: 1.65; color: #dce9f5; margin: 18px 0 24px; }
+  #overlay-btn { pointer-events: auto; cursor: pointer; font-size: 19px; font-weight: 700;
+    letter-spacing: 2px; color: #081420; background: #ffd23e; border: none;
+    border-radius: 10px; padding: 14px 38px; }
+  #overlay-btn:hover { background: #ffe066; }
+  .keys { font-size: 13px; color: #9fb6cc; margin-top: 16px; line-height: 1.8; }
+  .keys b { color: #e8f2fa; }
+
+  /* --- Corner buttons --- */
+  .corner-btn { position: fixed; z-index: 7; pointer-events: auto; cursor: pointer;
+    background: rgba(8, 20, 32, 0.62); color: #eef4fa; border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; }
+  #mute-btn { right: 14px; bottom: 76px; }
+  #cam-btn { right: 14px; bottom: 118px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript><div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b1622;color:#eef4fa;font-family:sans-serif;text-align:center;padding:20px;z-index:99">Aurora Ridge needs JavaScript to fly. Please enable JavaScript and reload.</div></noscript>
+
+<div id="hud" class="hidden">
+  <div class="panel" id="panel-flight">
+    <div class="row"><div><div class="label">Speed</div><div class="value" id="speed">0 km/h</div></div>
+    <div><div class="label">Alt</div><div class="value" id="alt">0 m</div></div></div>
+    <div class="row" style="margin-top:6px"><div><div class="label">Climb</div><div class="value" id="vspeed" style="font-size:18px">+0.0 m/s</div></div></div>
+  </div>
+
+  <div class="panel" id="panel-compass">
+    <div id="heading">000°</div>
+    <div id="compass-strip">N 000°</div>
+  </div>
+
+  <div class="panel" id="panel-score">
+    <div class="label">Score</div>
+    <div class="value" id="score">0</div>
+    <div style="margin-top:4px"><span class="label">Rings </span><span class="value" id="rings" style="font-size:18px">0 / 20</span>
+    &nbsp; <span class="label">Time </span><span class="value" id="timer" style="font-size:18px">00:00</span></div>
+  </div>
+
+  <div class="panel" id="panel-throttle">
+    <div id="throttle-track"><div id="throttle-fill"></div></div>
+    <div class="label">THR</div>
+  </div>
+
+  <div id="horizon"><div id="horizon-inner">
+    <div id="horizon-sky"></div><div id="horizon-ground"></div><div id="horizon-line"></div>
+  </div><div id="horizon-centre"></div></div>
+
+  <div class="panel" id="next-ring"><div class="value">Next ring: —</div></div>
+
+  <div id="warn" class="hidden">PULL UP</div>
+  <div id="announce" class="hidden"></div>
+</div>
+
+<div id="dash" class="hidden">
+  <div class="gauge"><div class="g-label">SPEED</div><div class="g-value" id="dash-speed">0</div><div class="g-unit">km/h</div></div>
+  <div class="gauge"><div class="g-label">ALT</div><div class="g-value" id="dash-alt">0</div><div class="g-unit">metres</div>
+    <div id="dash-needle"></div></div>
+  <div class="gauge"><div class="g-label">HEADING</div><div class="g-value" id="dash-hdg">000</div><div class="g-unit">degrees</div></div>
+</div>
+
+<button class="corner-btn" id="mute-btn">Sound: On</button>
+<button class="corner-btn" id="cam-btn">View: Chase</button>
+
+<div id="overlay">
+  <div id="overlay-card">
+    <div id="overlay-title">AURORA RIDGE</div>
+    <div id="overlay-sub">CANYON RUN</div>
+    <div id="overlay-body"></div>
+    <button id="overlay-btn">Take off</button>
+    <div class="keys">
+      <b>↑ / W</b> climb &nbsp; <b>↓ / S</b> descend &nbsp; <b>← → / A D</b> bank &amp; turn<br>
+      <b>Shift</b> throttle up &nbsp; <b>Ctrl</b> throttle down &nbsp; <b>C</b> cockpit view &nbsp; <b>P</b> pause &nbsp; <b>M</b> mute
+    </div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script type="module" src="src/game.js"></script>
+</body>
+</html>
